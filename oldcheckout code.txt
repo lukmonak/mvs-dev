@@ -1,0 +1,116 @@
+<?php
+    @session_start();
+    if(is_file("methods/checkType.php")) include_once("methods/checkType.php");
+    if (!isset($_SESSION['valid_user']))
+    {    
+    //    #3c8dbc
+
+        ?>
+        <script>
+                window.location.href='login.php'; 
+        </script>
+    <?php    
+    die;
+    }
+    else { 
+        if(isset($_SESSION['valid_user'],$_SESSION['usertypeid'])) checkUsertype($conn,$_SESSION['valid_user'],3); 
+            if(!checkUsertype($conn,$_SESSION['valid_user'],3)){
+                if(is_file("../inc/permission.php")) include_once("../inc/permission.php");
+            }
+else {
+    include 'methods/config.php'; // Include your database connection
+    if(is_file("inc/template_header_footer.php")) include_once("inc/template_header_footer.php");
+    include 'methods/config.php'; // Include your database connection
+    if(is_file("methods/functions.php")) include_once("methods/functions.php");
+    template_header('Monkem Varieties Store:: All Products');
+    
+    $productcategory = getProductCategory($conn);
+    $viewstates = getStates($conn);
+    $viewdeliveryfee = getDeleiveryFees($conn);
+
+    $_SESSION['customerid'] = $_SESSION['id'];
+    $_SESSION['items'] = $_GET;
+       
+
+    if (isset($_SESSION['items']['delid'])) {
+        $_SESSION['shippingfee'] = $viewdeliveryfee[$_SESSION['items']['delid']-1]['amount'];
+        $_SESSION['delid'] = $viewdeliveryfee[$_SESSION['items']['delid']-1]['delid'];
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit'])) {
+        $invoice_no = $_SESSION['invoiceno'];
+        $receipient_first_name = $_POST['receipientfname'];
+        $receipient_last_name = $_POST['receipientsurname'];
+        $address = $_POST['receipientaddress'];
+        $nearest_bus_stop = $_POST['receipientnearestbs'];
+        $state_id = isset($_POST['receipientstateid']) ? $_POST['receipientstateid'] : 39;
+        $phone = $_POST['receipientphone'];
+        $comments = $_POST['comments'];
+        $delivery_fee = isset($_SESSION['shippingfee']) ? $_SESSION['shippingfee'] : '0.00';
+        $delid = isset($_SESSION['delid']) ? $_SESSION['delid'] : 15;
+        $customer_id = $_SESSION['customerid']; // Assuming you have customer ID stored in session
+        $entry_by = $_SESSION['customerid']; // Replace with actual user or system info
+        $entry_date = date('Y-m-d H:i:s');
+        $is_deleted = 0;
+        
+        $payment_evidence_url = "";
+
+        // Handle file upload
+        if (isset($_FILES['peurl']) && $_FILES['peurl']['error'] == UPLOAD_ERR_OK) {
+            $fileTmpPath = $_FILES['peurl']['tmp_name'];
+            $fileName = $_FILES['peurl']['name'];
+            $fileSize = $_FILES['peurl']['size'];
+            $fileType = $_FILES['peurl']['type'];
+            $fileNameCmps = explode(".", $fileName);
+            $fileExtension = strtolower(end($fileNameCmps));
+
+            $allowedfileExtensions = array('jpg', 'jpeg', 'png');
+            if (in_array($fileExtension, $allowedfileExtensions)) {
+                $newFileName = md5(time() . $fileName) . '.' . $fileExtension;
+                $uploadFileDir = './uploads/';
+                $dest_path = $uploadFileDir . $newFileName;
+
+                if(move_uploaded_file($fileTmpPath, $dest_path)) {
+                    $payment_evidence_url = $dest_path;
+                } else {
+                    echo 'Error moving the uploaded file.';
+                }
+            } else {
+                echo 'Upload failed. Allowed file types: ' . implode(',', $allowedfileExtensions);
+            }
+        }
+
+        foreach ($_SESSION['cart'] as $id) {
+            $product_id = $id['id'];
+            $product_name = $id['name'];
+            $quantity = $id['qty'];
+            $price = $id['price'];
+            $total = $price * $quantity;
+
+            $sql = "INSERT INTO neworder (
+                invoiceno, productid, qty, price, amount, deliveryfee, 
+                delid, customerid, entryby, entrydate, isDeleted, peurl, 
+                receipientfname, receipientsurname, receipientaddress, receipientnearestbs, 
+                receipientstateid, receipientphone, comments
+            ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            )";
+            $stmt = $conn->prepare($sql);
+            $stmt->bind_param(
+                "sissddiiissssssssss",
+                $invoice_no, $product_id, $quantity, $price, $total, $delivery_fee,
+                $delid, $customer_id, $entry_by, $entry_date, $is_deleted, $payment_evidence_url,
+                $receipient_first_name, $receipient_last_name, $address, $nearest_bus_stop,
+                $state_id, $phone, $comments
+            );
+
+            if ($stmt->execute()) {
+                echo "Order details saved successfully.";
+                unset($_SESSION['cart']);
+                header("location:page-thankyou.php");
+            } else {
+                echo "Error: " . $stmt->error;
+            }
+        }
+    }
+?>
